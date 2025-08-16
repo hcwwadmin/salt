@@ -1,0 +1,68 @@
+{# ================================
+   Fetch latest RustDesk release info
+   ================================ #}
+{% set latest = salt['http.query'](
+    'https://api.github.com/repos/rustdesk/rustdesk/releases/latest',
+    header_dict={'User-Agent': 'SaltStack'}
+)['dict'] %}
+{% set version = latest['tag_name'].lstrip('v') %}
+
+{# ================================
+   Build download URLs
+   ================================ #}
+{% set deb_url = "https://github.com/rustdesk/rustdesk/releases/download/v{}/rustdesk-{}_amd64.deb".format(version, version) %}
+{% set exe_url = "https://github.com/rustdesk/rustdesk/releases/download/v{}/rustdesk-{}-x86_64.exe".format(version, version) %}
+
+{# ================================
+   Common relay config
+   ================================ #}
+{% set rustdesk_host = "rustdesk.hcww.com.eg" %}
+{% set rustdesk_key  = "7Apu92tDUYhVVo8tQEe2C7IwPWf9WVncxP4Pho+qPM4=" %}
+
+{# ================================
+   Linux install + config
+   ================================ #}
+{% if grains['os_family'] == 'Debian' %}
+rustdesk-install:
+  pkg.installed:
+    - sources:
+      - rustdesk: {{ deb_url }}
+
+rustdesk-config:
+  file.managed:
+    - name: /etc/rustdesk/RustDesk2.toml
+    - makedirs: True
+    - contents: |
+        id_server = "{{ rustdesk_host }}"
+        relay_server = "{{ rustdesk_host }}"
+        key = "{{ rustdesk_key }}"
+    - require:
+      - pkg: rustdesk-install
+
+{# ================================
+   Windows install + config
+   ================================ #}
+{% elif grains['os_family'] == 'Windows' %}
+rustdesk-download:
+  file.managed:
+    - name: C:\Temp\rustdesk_installer.exe
+    - source: {{ exe_url }}
+
+rustdesk-install:
+  cmd.run:
+    - name: 'C:\Temp\rustdesk_installer.exe /S'
+    - unless: 'if exist "C:\Program Files\RustDesk\rustdesk.exe" exit 0 else exit 1'
+    - require:
+      - file: rustdesk-download
+
+rustdesk-config:
+  file.managed:
+    - name: 'C:\Program Files\RustDesk\config\RustDesk\RustDesk2.toml'
+    - makedirs: True
+    - contents: |
+        id_server = "{{ rustdesk_host }}"
+        relay_server = "{{ rustdesk_host }}"
+        key = "{{ rustdesk_key }}"
+    - require:
+      - cmd: rustdesk-install
+{% endif %}
